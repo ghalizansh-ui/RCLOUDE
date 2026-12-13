@@ -1,39 +1,49 @@
 package com.roblox.continueapp;
 
-import android.app.Activity;
-import android.os.Bundle;
-import android.content.Intent;
-import android.content.Context;
+import android.Manifest;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
+import android.net.*;
+import android.provider.Settings;
 
 public class MainActivity extends Activity {
 
-    LinearLayout content;
-    TextView robloxStatus, internetStatus, monitorStatus;
+    LinearLayout root;
+    TextView internetStatus, robloxStatus, monitorStatus;
+    Handler handler = new Handler();
 
-    int bg = Color.rgb(10, 17, 32);
-    int card = Color.rgb(25, 39, 63);
-    int blue = Color.rgb(48, 112, 210);
-    int white = Color.WHITE;
-    int muted = Color.rgb(165, 184, 211);
+    int bg = Color.rgb(12,17,32);
+    int card = Color.rgb(25,33,53);
+    int blue = Color.rgb(70,130,255);
 
-    int dp(float value) {
-        return (int)(value * getResources()
-            .getDisplayMetrics().density);
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                new String[]{Manifest.permission.POST_NOTIFICATIONS}, 10
+            );
+        }
+
+        buildUI();
     }
 
     GradientDrawable shape(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
-        d.setCornerRadius(dp(radius));
+        d.setCornerRadius(radius);
         return d;
     }
 
@@ -45,286 +55,189 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    TextView heading(String value) {
-        TextView t = text(value, 17, white);
-        t.setTypeface(null, Typeface.BOLD);
-        return t;
+    void buildUI() {
+        ScrollView scroll = new ScrollView(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(20,24,20,30);
+        root.setBackgroundColor(bg);
+        scroll.addView(root);
+        setContentView(scroll);
+
+        TextView logo = text("RCLOUDE", 32, Color.WHITE);
+        logo.setTypeface(null, Typeface.BOLD);
+        root.addView(logo);
+
+        TextView subtitle = text(
+            "ROBLOX BACKGROUND MONITOR", 12,
+            Color.rgb(130,160,220)
+        );
+        root.addView(subtitle);
+
+        addSpace(24);
+
+        LinearLayout welcome = panel();
+        welcome.addView(text("Welcome to RCLOUDE V3", 20, Color.WHITE));
+        welcome.addView(text(
+            "Monitor your connection and check Roblox status.",
+            13, Color.LTGRAY
+        ));
+        root.addView(welcome);
+
+        addSpace(16);
+
+        internetStatus = text("● Internet: Checking...", 15, Color.WHITE);
+        robloxStatus = text("● Roblox: Checking...", 15, Color.WHITE);
+        monitorStatus = text("● Monitoring: OFF", 15, Color.WHITE);
+
+        LinearLayout status = panel();
+        status.addView(text("DEVICE STATUS", 13, blue));
+        status.addView(internetStatus);
+        status.addView(robloxStatus);
+        status.addView(monitorStatus);
+        root.addView(status);
+
+        addSpace(16);
+
+        addButton("START MONITORING", blue, v -> startMonitor());
+        addButton("STOP MONITORING", Color.rgb(180,55,65), v -> stopMonitor());
+        addButton("OPEN ROBLOX", Color.rgb(35,145,100), v -> openRoblox());
+        addButton("BATTERY SETTINGS", card, v -> batterySettings());
+        addButton("HOW TO USE", card, v -> showGuide());
+
+        addSpace(18);
+
+        TextView note = text(
+            "RCLOUDE cannot guarantee that Roblox stays connected " +
+            "when Android suspends the game. Keep Roblox and RCLOUDE " +
+            "configured appropriately in your phone's battery settings.",
+            12, Color.LTGRAY
+        );
+        root.addView(note);
+
+        refresh();
     }
 
-    LinearLayout section() {
+    LinearLayout panel() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(17), dp(16), dp(17), dp(16));
-        box.setBackground(shape(card, 18));
-
-        LinearLayout.LayoutParams p =
-            new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = dp(14);
-        content.addView(box, p);
+        box.setPadding(18,18,18,18);
+        box.setBackground(shape(card, 20));
+        box.setSpacing(12);
         return box;
     }
 
-    Button makeButton(String label, int color) {
+    void addSpace(int h) {
+        Space s = new Space(this);
+        root.addView(s, new LinearLayout.LayoutParams(1,h));
+    }
+
+    void addButton(String label, int color,
+                   android.view.View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextColor(white);
-        b.setTextSize(13);
+        b.setTextColor(Color.WHITE);
         b.setAllCaps(false);
-        b.setBackground(shape(color, 13));
-        b.setPadding(dp(8), dp(10), dp(8), dp(10));
-        return b;
+        b.setBackground(shape(color, 18));
+        LinearLayout.LayoutParams p =
+            new LinearLayout.LayoutParams(-1,58);
+        p.bottomMargin = 10;
+        root.addView(b,p);
+        b.setOnClickListener(click);
     }
 
-    void gap(LinearLayout box, int height) {
-        View v = new View(this);
-        box.addView(v, new LinearLayout.LayoutParams(1, dp(height)));
-    }
-
-    boolean isRobloxInstalled() {
+    boolean internet() {
         try {
-            getPackageManager().getPackageInfo(
-                "com.roblox.client", 0
-            );
+            ConnectivityManager cm =
+                (ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            if (n == null) return false;
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null &&
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    boolean hasRoblox() {
+        try {
+            getPackageManager().getPackageInfo("com.roblox.client",0);
             return true;
         } catch (Exception e) {
             return false;
         }
     }
 
-    boolean hasInternet() {
-        ConnectivityManager cm =
-            (ConnectivityManager)getSystemService(
-                Context.CONNECTIVITY_SERVICE
-            );
+    void refresh() {
+        internetStatus.setText(
+            internet() ? "● Internet: Connected" : "● Internet: Not connected"
+        );
+        robloxStatus.setText(
+            hasRoblox() ? "● Roblox: Installed" : "● Roblox: Not found"
+        );
 
-        if (cm == null) return false;
-
-        Network network = cm.getActiveNetwork();
-        if (network == null) return false;
-
-        NetworkCapabilities caps =
-            cm.getNetworkCapabilities(network);
-
-        return caps != null &&
-            caps.hasCapability(
-                NetworkCapabilities.NET_CAPABILITY_INTERNET
-            );
+        boolean running = getSharedPreferences("rc",0)
+            .getBoolean("monitor",false);
+        monitorStatus.setText(
+            running ? "● Monitoring: ON" : "● Monitoring: OFF"
+        );
     }
 
-    void refreshStatus() {
-        boolean installed = isRobloxInstalled();
-        boolean internet = hasInternet();
+    void startMonitor() {
+        Intent i = new Intent(this, MonitoringService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+        else startService(i);
 
-        robloxStatus.setText(installed
-            ? "Terpasang"
-            : "Belum terpasang");
+        getSharedPreferences("rc",0).edit()
+            .putBoolean("monitor",true).apply();
+        refresh();
+        Toast.makeText(this,"Monitoring started",Toast.LENGTH_SHORT).show();
+    }
 
-        robloxStatus.setTextColor(installed
-            ? Color.rgb(90, 220, 150)
-            : Color.rgb(255, 170, 90));
-
-        internetStatus.setText(internet
-            ? "Tersedia"
-            : "Tidak tersedia");
-
-        internetStatus.setTextColor(internet
-            ? Color.rgb(90, 220, 150)
-            : Color.rgb(255, 110, 110));
+    void stopMonitor() {
+        stopService(new Intent(this, MonitoringService.class));
+        getSharedPreferences("rc",0).edit()
+            .putBoolean("monitor",false).apply();
+        refresh();
+        Toast.makeText(this,"Monitoring stopped",Toast.LENGTH_SHORT).show();
     }
 
     void openRoblox() {
-        Intent launch = getPackageManager()
+        Intent i = getPackageManager()
             .getLaunchIntentForPackage("com.roblox.client");
+        if (i != null) startActivity(i);
+        else Toast.makeText(this,
+            "Roblox belum terpasang.",Toast.LENGTH_LONG).show();
+    }
 
-        if (launch != null) {
-            startActivity(launch);
-        } else {
-            Toast.makeText(this,
-                "Roblox belum terpasang",
-                Toast.LENGTH_SHORT).show();
+    void batterySettings() {
+        try {
+            startActivity(new Intent(
+                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+            ));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
         }
     }
 
-    void startMonitoring() {
-        Intent i = new Intent(this, MonitoringService.class);
-
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            startForegroundService(i);
-        } else {
-            startService(i);
-        }
-
-        monitorStatus.setText("MONITORING AKTIF");
-        monitorStatus.setTextColor(
-            Color.rgb(90, 220, 150)
-        );
-    }
-
-    void stopMonitoring() {
-        stopService(new Intent(this, MonitoringService.class));
-
-        monitorStatus.setText("MONITORING BERHENTI");
-        monitorStatus.setTextColor(
-            Color.rgb(255, 170, 90)
-        );
-    }
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(bg);
-
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(35), dp(20), dp(25));
-
-        scroll.addView(content);
-        setContentView(scroll);
-
-        TextView logo = text("RCLOUDE", 34, white);
-        logo.setTypeface(null, Typeface.BOLD);
-        content.addView(logo);
-
-        TextView sub = text(
-            "ROBLOX BACKGROUND ASSISTANT",
-            11, muted
-        );
-        content.addView(sub);
-
-        gap(content, 25);
-
-        LinearLayout hero = section();
-        hero.setBackground(shape(
-            Color.rgb(31, 65, 112), 20
-        ));
-
-        hero.addView(text("WELCOME BACK", 11,
-            Color.rgb(195, 220, 255)));
-
-        gap(hero, 8);
-
-        TextView title = text("Your game companion", 22, white);
-        title.setTypeface(null, Typeface.BOLD);
-        hero.addView(title);
-
-        gap(hero, 5);
-
-        hero.addView(text(
-            "Pantau Roblox dan koneksi perangkatmu.",
-            12, Color.rgb(215, 228, 247)
-        ));
-
-        gap(content, 2);
-
-        LinearLayout monitor = section();
-        monitor.addView(heading("MONITORING"));
-
-        gap(monitor, 10);
-
-        monitorStatus = text(
-            "MONITORING BELUM DIMULAI", 13,
-            Color.rgb(255, 190, 100)
-        );
-        monitorStatus.setTypeface(null, Typeface.BOLD);
-        monitor.addView(monitorStatus);
-
-        gap(monitor, 12);
-
-        Button start = makeButton(
-            "START MONITORING",
-            blue
-        );
-        monitor.addView(start);
-
-        gap(monitor, 5);
-
-        Button stop = makeButton(
-            "STOP MONITORING",
-            Color.rgb(75, 85, 105)
-        );
-        monitor.addView(stop);
-
-        start.setOnClickListener(v -> startMonitoring());
-        stop.setOnClickListener(v -> stopMonitoring());
-
-        LinearLayout status = section();
-        status.addView(heading("DEVICE STATUS"));
-        gap(status, 12);
-
-        robloxStatus = text("Memeriksa...", 14, white);
-        internetStatus = text("Memeriksa...", 14, white);
-
-        status.addView(text("Roblox", 11, muted));
-        status.addView(robloxStatus);
-        gap(status, 12);
-
-        status.addView(text("Internet", 11, muted));
-        status.addView(internetStatus);
-        gap(status, 12);
-
-        Button refresh = makeButton(
-            "REFRESH STATUS",
-            Color.rgb(45, 65, 95)
-        );
-        status.addView(refresh);
-        refresh.setOnClickListener(v -> refreshStatus());
-
-        LinearLayout tools = section();
-        tools.addView(heading("QUICK TOOLS"));
-        gap(tools, 12);
-
-        Button open = makeButton(
-            "OPEN ROBLOX",
-            blue
-        );
-        tools.addView(open);
-        open.setOnClickListener(v -> openRoblox());
-
-        gap(tools, 8);
-
-        Button battery = makeButton(
-            "BATTERY SETTINGS",
-            Color.rgb(45, 65, 95)
-        );
-        tools.addView(battery);
-
-        battery.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(
-                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-                ));
-            } catch (Exception e) {
-                startActivity(new Intent(
-                    android.provider.Settings.ACTION_SETTINGS
-                ));
-            }
-        });
-
-        LinearLayout info = section();
-        info.addView(heading("ABOUT RCLOUDE"));
-        gap(info, 8);
-        info.addView(text(
-            "Version 2.0\n"
-            + "Roblox Background Assistant\n\n"
-            + "RCLOUDE memantau status aplikasi dan "
-            + "koneksi internet. Aplikasi ini tidak "
-            + "menjamin Roblox tetap tersambung ketika "
-            + "Android membatasi aplikasi.",
-            12, muted
-        ));
-
-        refreshStatus();
+    void showGuide() {
+        new AlertDialog.Builder(this)
+            .setTitle("RCLOUDE Guide")
+            .setMessage(
+                "1. Install and login to Roblox through the official app.\n\n" +
+                "2. Open Roblox and enter your game.\n\n" +
+                "3. Return to RCLOUDE and press START MONITORING.\n\n" +
+                "4. Check battery settings for RCLOUDE and Roblox.\n\n" +
+                "5. Android or Roblox may still pause or disconnect the game."
+            )
+            .setPositiveButton("OK",null)
+            .show();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-
-        if (robloxStatus != null) {
-            refreshStatus();
-        }
+        if (internetStatus != null) refresh();
     }
 }
