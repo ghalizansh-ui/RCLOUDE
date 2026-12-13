@@ -123,7 +123,6 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(18,18,18,18);
         box.setBackground(shape(card, 20));
-        box.setSpacing(12);
         return box;
     }
 
